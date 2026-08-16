@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Données locales générées par l'app (uploads + base vectorielle)
+data/

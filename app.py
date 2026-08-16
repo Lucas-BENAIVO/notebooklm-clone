@@ -2,8 +2,14 @@ from pathlib import Path
 
 import streamlit as st
 
+from ingestion import get_embeddings, ingest_uploaded_files
+
+# App principale : streamlit run app.py
+# ingestion.py : pipeline d'indexation (Étape 2)
+
 APP_DIR = Path(__file__).resolve().parent
 FAVICON = APP_DIR / "assets" / "favicon.svg"
+DATA_DIR = APP_DIR / "data"
 
 st.set_page_config(
     page_title="NotebookLM Clone (RAG Local)",
@@ -11,7 +17,7 @@ st.set_page_config(
     layout="wide",
 )
 
-# Styles
+# Styles UI
 st.markdown(
     """
     <style>
@@ -38,7 +44,6 @@ st.markdown(
         border-left-color: #64748b;
         color: #475569;
       }
-      /* Titres plus sobres */
       h1, h2 { letter-spacing: -0.02em; }
     </style>
     """,
@@ -47,7 +52,7 @@ st.markdown(
 
 
 def status_line(label: str, value: str, kind: str = "muted") -> None:
-    """Affiche un statut discret (minimal, sans boîte pastel)."""
+    """Affiche un statut dans la sidebar."""
     st.markdown(
         f'<div class="status-line status-{kind}">'
         f"<strong>{label}</strong> · {value}"
@@ -56,15 +61,19 @@ def status_line(label: str, value: str, kind: str = "muted") -> None:
     )
 
 
-# État de session (historique + base vectorielle plus tard)
+# État de session
 if "messages" not in st.session_state:
     st.session_state.messages = []
 if "vectorstore" not in st.session_state:
     st.session_state.vectorstore = None
 if "index_feedback" not in st.session_state:
     st.session_state.index_feedback = None
+if "chunk_count" not in st.session_state:
+    st.session_state.chunk_count = 0
+if "embeddings" not in st.session_state:
+    st.session_state.embeddings = None
 
-# Barre latérale
+# Sidebar
 with st.sidebar:
     st.header("Documents")
     st.caption("PDF, Markdown ou TXT — traitement local uniquement.")
@@ -88,7 +97,7 @@ with st.sidebar:
     use_llm = st.toggle(
         "Assistant RAG (LLM)",
         value=False,
-        help="Désactivé : recherche sémantique. Activé : génération contrainte par les documents.",
+        help="OFF : recherche sémantique. ON : réponse via Ollama.",
     )
 
     if use_llm:
@@ -99,25 +108,46 @@ with st.sidebar:
     if st.session_state.vectorstore is None:
         status_line("Index", "Aucun document indexé", "muted")
     else:
-        status_line("Index", "Prêt", "ok")
+        status_line(
+            "Index",
+            f"Prêt · {st.session_state.chunk_count} chunks",
+            "ok",
+        )
 
     if st.session_state.index_feedback:
         kind, text = st.session_state.index_feedback
         status_line("Action", text, kind)
 
-# Action indexation (placeholder Étape 2)
+# Indexation (Étape 2)
 if index_clicked:
     if not uploaded_files:
         st.session_state.index_feedback = ("alert", "Ajoutez au moins un fichier")
+        st.rerun()
     else:
-        # TODO Étape 2 : extraction → chunking → embeddings → Chroma
-        st.session_state.index_feedback = (
-            "ok",
-            f"{len(uploaded_files)} fichier(s) reçus — ingestion à brancher",
-        )
-    st.rerun()
+        try:
+            with st.spinner("Indexation en cours…"):
+                # Embeddings chargés une fois par session
+                if st.session_state.embeddings is None:
+                    st.session_state.embeddings = get_embeddings()
 
-# Zone principale : chat
+                vectorstore, n_files, n_chunks = ingest_uploaded_files(
+                    uploaded_files,
+                    DATA_DIR,
+                    st.session_state.embeddings,
+                )
+
+            st.session_state.vectorstore = vectorstore
+            st.session_state.chunk_count = n_chunks
+            st.session_state.index_feedback = (
+                "ok",
+                f"{n_files} fichier(s) · {n_chunks} chunks indexés",
+            )
+        except Exception as exc:
+            st.session_state.index_feedback = ("alert", f"Échec de l'indexation : {exc}")
+
+        st.rerun()
+
+# Chat
 st.title("NotebookLM Clone")
 st.caption("Interrogez vos documents.")
 
@@ -130,7 +160,7 @@ if prompt := st.chat_input("Votre question…"):
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # Placeholder : réponses réelles aux Étapes 3 et 4
+    # Étapes 3 et 4 à brancher
     if use_llm:
         reply = (
             f"*(Mode RAG — à implémenter)*\n\n"
