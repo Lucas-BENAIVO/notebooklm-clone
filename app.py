@@ -61,6 +61,27 @@ def status_line(label: str, value: str, kind: str = "muted") -> None:
     )
 
 
+def semantic_search(question: str, vectorstore, k: int = 4) -> list[dict]:
+    """Recherche les chunks les plus proches (sans LLM)."""
+    docs = vectorstore.similarity_search(question, k=k)
+    return [
+        {
+            "source": doc.metadata.get("source", "inconnu"),
+            "content": doc.page_content,
+        }
+        for doc in docs
+    ]
+
+
+def render_message(message: dict) -> None:
+    """Affiche un message du chat (texte + extraits si présents)."""
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+        for i, src in enumerate(message.get("sources", []), start=1):
+            with st.expander(f"Extrait {i} · {src['source']}"):
+                st.markdown(src["content"])
+
+
 # État de session
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -152,28 +173,37 @@ st.title("NotebookLM Clone")
 st.caption("Interrogez vos documents.")
 
 for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+    render_message(message)
 
 if prompt := st.chat_input("Votre question…"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # Étapes 3 et 4 à brancher
-    if use_llm:
+    sources = []
+
+    # Pas d'index → message d'erreur clair
+    if st.session_state.vectorstore is None:
+        reply = "Aucun document indexé. Uploadez des fichiers puis cliquez sur Indexer."
+    elif use_llm:
+        # Étape 4 à brancher
         reply = (
             f"*(Mode RAG — à implémenter)*\n\n"
             f"Question reçue : « {prompt} »\n\n"
             "Prochaine étape : retrieval + prompt + Ollama."
         )
     else:
-        reply = (
-            f"*(Mode recherche sémantique — à implémenter)*\n\n"
-            f"Question reçue : « {prompt} »\n\n"
-            "Prochaine étape : similarité dans Chroma + affichage des chunks."
-        )
+        # Étape 3 : recherche sémantique pure (pas de LLM)
+        docs = semantic_search(prompt, st.session_state.vectorstore)
+        sources = docs
+        if not docs:
+            reply = "Aucun extrait pertinent trouvé dans l'index."
+        else:
+            reply = (
+                f"**Recherche sémantique** — {len(docs)} extrait(s) le(s) plus proche(s) :\n\n"
+                "Ouvrez chaque extrait ci-dessous (contenu brut + fichier source)."
+            )
 
-    st.session_state.messages.append({"role": "assistant", "content": reply})
-    with st.chat_message("assistant"):
-        st.markdown(reply)
+    assistant_message = {"role": "assistant", "content": reply, "sources": sources}
+    st.session_state.messages.append(assistant_message)
+    render_message(assistant_message)
