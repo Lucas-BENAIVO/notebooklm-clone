@@ -11,10 +11,9 @@ from ingestion import (
 )
 from rag import AVAILABLE_MODELS, DEFAULT_MODEL, answer_with_rag, retrieve_chunks
 
-# App principale : streamlit run app.py
-# ingestion.py : Étape 2 | rag.py : Étapes 3 et 4
+# Point d'entrée
+# Modules : ingestion / rag
 
-# Réduit le bruit des libs ML dans le terminal
 logging.getLogger("transformers").setLevel(logging.ERROR)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -28,7 +27,7 @@ st.set_page_config(
     layout="wide",
 )
 
-# Styles UI
+# Style sidebar
 st.markdown(
     """
     <style>
@@ -64,12 +63,12 @@ st.markdown(
 
 @st.cache_resource(show_spinner="Chargement du modèle d'embeddings…")
 def cached_embeddings():
-    """Cache le modèle d'embeddings (évite de le recharger à chaque rerun)."""
+    # Cache embeddings
     return get_embeddings()
 
 
 def status_line(label: str, value: str, kind: str = "muted") -> None:
-    """Affiche un statut dans la sidebar."""
+    # Statut sidebar
     st.markdown(
         f'<div class="status-line status-{kind}">'
         f"<strong>{label}</strong> · {value}"
@@ -79,7 +78,7 @@ def status_line(label: str, value: str, kind: str = "muted") -> None:
 
 
 def render_message(message: dict) -> None:
-    """Affiche un message + sources (brut ou dépliable selon le mode)."""
+    # Affiche message
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
@@ -89,21 +88,21 @@ def render_message(message: dict) -> None:
 
         mode = message.get("mode", "semantic")
 
-        # Étape 3 : extraits bruts visibles (audit de l'index)
+        # Étape 3
         if mode == "semantic":
             for i, src in enumerate(sources, start=1):
                 st.markdown(f"**Extrait {i} · `{src['source']}`**")
                 st.text(src["content"])
             return
 
-        # Étape 4 : transparence sous la réponse LLM
+        # Étape 4
         for i, src in enumerate(sources, start=1):
             with st.expander(f"Contexte {i} · {src['source']}"):
                 st.text(src["content"])
 
 
 def init_session() -> None:
-    """Initialise la session et recharge Chroma si déjà indexé."""
+    # Init session
     if "messages" not in st.session_state:
         st.session_state.messages = []
     if "index_feedback" not in st.session_state:
@@ -122,7 +121,7 @@ def init_session() -> None:
 
 init_session()
 
-# Sidebar
+# Barre latérale
 with st.sidebar:
     st.header("Documents")
     st.caption("PDF, Markdown ou TXT — 100 % local.")
@@ -184,7 +183,7 @@ with st.sidebar:
         st.session_state.messages = []
         st.rerun()
 
-# Indexation (Étape 2)
+# Étape 2
 if index_clicked:
     if not uploaded_files:
         st.session_state.index_feedback = ("alert", "Ajoutez au moins un fichier")
@@ -192,7 +191,6 @@ if index_clicked:
     else:
         try:
             with st.spinner("Indexation en cours…"):
-                # Libère l'ancienne base avant reconstruction
                 st.session_state.vectorstore = None
 
                 vectorstore, n_files, n_chunks = ingest_uploaded_files(
@@ -212,7 +210,7 @@ if index_clicked:
 
         st.rerun()
 
-# Chat
+# Zone chat
 st.title("NotebookLM Clone")
 st.caption("Interrogez vos documents — aucun appel API externe.")
 
@@ -231,7 +229,7 @@ if prompt := st.chat_input("Votre question…"):
     if st.session_state.vectorstore is None:
         reply = "Aucun document indexé. Uploadez des fichiers puis cliquez sur Indexer."
     elif use_llm:
-        # Étape 4 : RAG complet
+        # Étape 4
         mode = "rag"
         sources = retrieve_chunks(prompt, st.session_state.vectorstore)
         try:
@@ -244,7 +242,7 @@ if prompt := st.chat_input("Votre question…"):
                 f"Détail : {exc}"
             )
     else:
-        # Étape 3 : recherche sémantique pure (pas de LLM)
+        # Étape 3
         mode = "semantic"
         sources = retrieve_chunks(prompt, st.session_state.vectorstore)
         if not sources:
