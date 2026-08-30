@@ -3,9 +3,11 @@ from pathlib import Path
 import streamlit as st
 
 from ingestion import get_embeddings, ingest_uploaded_files
+from rag import DEFAULT_MODEL, answer_with_rag, retrieve_chunks
 
 # App principale : streamlit run app.py
-# ingestion.py : pipeline d'indexation (Étape 2)
+# ingestion.py : indexation (Étape 2)
+# rag.py : recherche + génération RAG (Étapes 3 et 4)
 
 APP_DIR = Path(__file__).resolve().parent
 FAVICON = APP_DIR / "assets" / "favicon.svg"
@@ -61,24 +63,18 @@ def status_line(label: str, value: str, kind: str = "muted") -> None:
     )
 
 
-def semantic_search(question: str, vectorstore, k: int = 4) -> list[dict]:
-    """Recherche les chunks les plus proches (sans LLM)."""
-    docs = vectorstore.similarity_search(question, k=k)
-    return [
-        {
-            "source": doc.metadata.get("source", "inconnu"),
-            "content": doc.page_content,
-        }
-        for doc in docs
-    ]
-
-
 def render_message(message: dict) -> None:
-    """Affiche un message du chat (texte + extraits si présents)."""
+    """Affiche un message (réponse + extraits dépliables)."""
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
-        for i, src in enumerate(message.get("sources", []), start=1):
-            with st.expander(f"Extrait {i} · {src['source']}"):
+        sources = message.get("sources", [])
+        if not sources:
+            return
+
+        # Transparence : vérifier le contexte utilisé (Étapes 3 et 4)
+        label = message.get("sources_label", "Extraits")
+        for i, src in enumerate(sources, start=1):
+            with st.expander(f"{label} {i} · {src['source']}"):
                 st.markdown(src["content"])
 
 
@@ -121,8 +117,15 @@ with st.sidebar:
         help="OFF : recherche sémantique. ON : réponse via Ollama.",
     )
 
+    ollama_model = DEFAULT_MODEL
     if use_llm:
-        status_line("Mode", "Assistant RAG · Ollama", "ok")
+        ollama_model = st.selectbox(
+            "Modèle Ollama",
+            options=["mistral", "phi3", "phi3:3.8b"],
+            index=0,
+            help="Doit être déjà téléchargé via ollama pull / run.",
+        )
+        status_line("Mode", f"Assistant RAG · {ollama_model}", "ok")
     else:
         status_line("Mode", "Recherche sémantique", "muted")
 
@@ -181,29 +184,43 @@ if prompt := st.chat_input("Votre question…"):
         st.markdown(prompt)
 
     sources = []
+    sources_label = "Extrait"
+    reply = ""
 
-    # Pas d'index → message d'erreur clair
     if st.session_state.vectorstore is None:
         reply = "Aucun document indexé. Uploadez des fichiers puis cliquez sur Indexer."
     elif use_llm:
-        # Étape 4 à brancher
-        reply = (
-            f"*(Mode RAG — à implémenter)*\n\n"
-            f"Question reçue : « {prompt} »\n\n"
-            "Prochaine étape : retrieval + prompt + Ollama."
-        )
+        # Étape 4 : RAG complet (retrieval + prompt + Ollama)
+        sources = retrieve_chunks(prompt, st.session_state.vectorstore)
+        sources_label = "Contexte"
+        try:
+            with st.spinner("Génération via Ollama…"):
+                reply = answer_with_rag(prompt, sources, model=ollama_model)
+        except Exception as exc:
+            reply = (
+                "Impossible de joindre Ollama. "
+                "Vérifiez que le service tourne (`ollama serve`) "
+                f"et que le modèle « {ollama_model} » est disponible.\n\n"
+                f"Détail : {exc}"
+            )
     else:
         # Étape 3 : recherche sémantique pure (pas de LLM)
-        docs = semantic_search(prompt, st.session_state.vectorstore)
-        sources = docs
-        if not docs:
+        sources = retrieve_chunks(prompt, st.session_state.vectorstore)
+        sources_label = "Extrait"
+        if not sources:
             reply = "Aucun extrait pertinent trouvé dans l'index."
         else:
             reply = (
-                f"**Recherche sémantique** — {len(docs)} extrait(s) le(s) plus proche(s) :\n\n"
+                f"**Recherche sémantique** — {len(sources)} extrait(s) "
+                "le(s) plus proche(s).\n\n"
                 "Ouvrez chaque extrait ci-dessous (contenu brut + fichier source)."
             )
 
-    assistant_message = {"role": "assistant", "content": reply, "sources": sources}
+    assistant_message = {
+        "role": "assistant",
+        "content": reply,
+        "sources": sources,
+        "sources_label": sources_label,
+    }
     st.session_state.messages.append(assistant_message)
     render_message(assistant_message)

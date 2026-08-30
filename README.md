@@ -7,11 +7,17 @@ Application Streamlit de type NotebookLM : documents locaux, recherche sémantiq
 | Fichier | Rôle |
 |---------|------|
 | `app.py` | **Application principale** (entrée du projet, conforme au sujet) |
-| `ingestion.py` | Module d’aide : pipeline d’indexation (Étape 2) |
+| `ingestion.py` | Indexation : extraction → chunks → embeddings → Chroma |
+| `rag.py` | Recherche sémantique + génération RAG (PromptTemplate + Ollama) |
 | `requirements.txt` | Dépendances Python |
 
 Le sujet demande le code de l’application dans `app.py`.  
-`ingestion.py` ne remplace pas `app.py` : il factorise uniquement l’ingestion pour garder `app.py` lisible.
+`ingestion.py` et `rag.py` sont des modules d’aide pour garder `app.py` lisible.
+
+## Modes (toggle)
+
+- **OFF** : recherche sémantique pure (extraits + source, sans LLM)
+- **ON** : assistant RAG (contexte → prompt strict → Ollama + sources dépliables)
 
 ## Lancer l’application
 
@@ -19,7 +25,6 @@ Le sujet demande le code de l’application dans `app.py`.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+ollama run mistral
 streamlit run app.py
 ```
-
-Ollama doit tourner en local (`ollama run mistral` ou équivalent).
