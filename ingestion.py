@@ -45,7 +45,7 @@ def load_documents(file_paths: list[Path]) -> list:
 
         docs = loader.load()
 
-        # Garde le nom du fichier source
+        # Garde le nom du fichier source (métadonnée demandée par le TP)
         for doc in docs:
             doc.metadata["source"] = path.name
 
@@ -65,8 +65,31 @@ def split_documents(documents: list) -> list:
 
 
 def get_embeddings() -> HuggingFaceEmbeddings:
-    """Charge le modèle d'embeddings."""
-    return HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
+    """Charge le modèle d'embeddings HuggingFaceEmbeddings (sujet)."""
+    return HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL,
+        model_kwargs={"device": "cpu"},
+        encode_kwargs={"normalize_embeddings": True},
+    )
+
+
+def count_chunks(vectorstore) -> int:
+    """Compte les chunks stockés dans Chroma."""
+    try:
+        return vectorstore._collection.count()
+    except Exception:
+        return 0
+
+
+def load_vectorstore(persist_dir: Path, embeddings: HuggingFaceEmbeddings):
+    """Recharge une base Chroma déjà présente sur le disque."""
+    if not persist_dir.exists() or not any(persist_dir.iterdir()):
+        return None
+
+    return Chroma(
+        persist_directory=str(persist_dir),
+        embedding_function=embeddings,
+    )
 
 
 def build_vectorstore(chunks: list, persist_dir: Path, embeddings: HuggingFaceEmbeddings):
@@ -77,12 +100,11 @@ def build_vectorstore(chunks: list, persist_dir: Path, embeddings: HuggingFaceEm
 
     persist_dir.mkdir(parents=True, exist_ok=True)
 
-    vectorstore = Chroma.from_documents(
+    return Chroma.from_documents(
         documents=chunks,
         embedding=embeddings,
         persist_directory=str(persist_dir),
     )
-    return vectorstore
 
 
 def ingest_uploaded_files(uploaded_files, data_dir: Path, embeddings: HuggingFaceEmbeddings):

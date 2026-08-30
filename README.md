@@ -1,25 +1,22 @@
 # NotebookLM Clone — RAG local (M1)
 
-Application Streamlit de type NotebookLM : documents locaux, recherche sémantique et RAG via Ollama (aucun appel API externe).
+Application Streamlit type NotebookLM : documents locaux, recherche sémantique et RAG via Ollama (aucun appel API externe).
 
-## Fichiers principaux
+## Fichiers
 
 | Fichier | Rôle |
 |---------|------|
-| `app.py` | **Application principale** (entrée du projet, conforme au sujet) |
-| `ingestion.py` | Indexation : extraction → chunks → embeddings → Chroma |
-| `rag.py` | Recherche sémantique + génération RAG (PromptTemplate + Ollama) |
+| `app.py` | Application principale (entrée du projet) |
+| `ingestion.py` | Étape 2 : extraction → chunks → embeddings → Chroma |
+| `rag.py` | Étapes 3–4 : retrieval + PromptTemplate + Ollama |
 | `requirements.txt` | Dépendances Python |
-
-Le sujet demande le code de l’application dans `app.py`.  
-`ingestion.py` et `rag.py` sont des modules d’aide pour garder `app.py` lisible.
 
 ## Modes (toggle)
 
-- **OFF** : recherche sémantique pure (extraits + source, sans LLM)
+- **OFF** : recherche sémantique (extraits bruts + source, sans LLM)
 - **ON** : assistant RAG (contexte → prompt strict → Ollama + sources dépliables)
 
-## Lancer l’application
+## Lancer
 
 ```bash
 python3 -m venv .venv
@@ -28,3 +25,9 @@ pip install -r requirements.txt
 ollama run mistral
 streamlit run app.py
 ```
+
+## Notes
+
+- Chunking : taille 1000, overlap 200 (justifié dans `ingestion.py`)
+- Embeddings : `HuggingFaceEmbeddings` + `all-MiniLM-L6-v2` (local)
+- L'index Chroma est persisté dans `data/chroma/` et rechargé au démarrage
